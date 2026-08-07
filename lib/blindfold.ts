@@ -11,7 +11,17 @@ export type CubeAnalysis = {
   parity: boolean;
 };
 
-type StickerState = Record<string, string>;
+export type StickerState = Record<string, string>;
+
+export type TraceInfo = {
+  solved: boolean;
+  cycleBreak: boolean;
+  expectedTarget: string | null;
+  buffer: string;
+  bufferName: string;
+  unsolvedPieces: number;
+  validCycleBreakTargets: string[];
+};
 
 type OrbitPattern = {
   pieces: number[];
@@ -217,6 +227,104 @@ export function validateMemo(
         : `${unsolvedPieces} ${orbit === "edges" ? "edge" : "corner"} piece${
             unsolvedPieces === 1 ? "" : "s"
           } still unsolved.`,
+  };
+}
+
+function orbitConfig(orbit: OrbitName) {
+  return orbit === "edges"
+    ? {
+        groups: EDGE_GROUPS as readonly (readonly string[])[],
+        buffer: "B",
+        bufferName: "UR",
+      }
+    : {
+        groups: CORNER_GROUPS as readonly (readonly string[])[],
+        buffer: "A",
+        bufferName: "UBL",
+      };
+}
+
+export function getTraceInfo(
+  state: StickerState,
+  orbit: OrbitName,
+): TraceInfo {
+  const { groups, buffer, bufferName } = orbitConfig(orbit);
+  const bufferGroup = groups.find((group) => group.includes(buffer))!;
+  const solved = isSolved(state, groups);
+  const occupant = state[buffer];
+  const cycleBreak = !solved && bufferGroup.includes(occupant);
+  const unsolvedGroups = groups.filter((group) =>
+    group.some((letter) => state[letter] !== letter),
+  );
+
+  return {
+    solved,
+    cycleBreak,
+    expectedTarget: solved || cycleBreak ? null : occupant,
+    buffer,
+    bufferName,
+    unsolvedPieces: unsolvedGroups.length,
+    validCycleBreakTargets: cycleBreak
+      ? unsolvedGroups
+          .filter((group) => !group.includes(buffer))
+          .flatMap((group) => [...group])
+      : [],
+  };
+}
+
+export function submitTraceTarget(
+  initialState: StickerState,
+  target: string,
+  orbit: OrbitName,
+) {
+  const { groups, buffer } = orbitConfig(orbit);
+  const info = getTraceInfo(initialState, orbit);
+  const normalizedTarget = target.toUpperCase();
+
+  if (info.solved) {
+    return {
+      valid: false,
+      reason: `All ${orbit} are already traced.`,
+      state: { ...initialState },
+      solved: true,
+    };
+  }
+
+  if (!/^[A-X]$/.test(normalizedTarget)) {
+    return {
+      valid: false,
+      reason: "Enter one Speffz letter from A to X.",
+      state: { ...initialState },
+      solved: false,
+    };
+  }
+
+  if (info.cycleBreak) {
+    if (!info.validCycleBreakTargets.includes(normalizedTarget)) {
+      return {
+        valid: false,
+        reason: "Choose a sticker from any unsolved non-buffer piece.",
+        state: { ...initialState },
+        solved: false,
+      };
+    }
+  } else if (normalizedTarget !== info.expectedTarget) {
+    return {
+      valid: false,
+      reason: `That sticker is not currently in the ${info.bufferName} buffer.`,
+      state: { ...initialState },
+      solved: false,
+    };
+  }
+
+  const state = { ...initialState };
+  swapBufferWithTarget(state, groups, buffer, normalizedTarget);
+
+  return {
+    valid: true,
+    reason: info.cycleBreak ? "Valid cycle break." : "Correct target.",
+    state,
+    solved: isSolved(state, groups),
   };
 }
 

@@ -3,10 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   analyzeScramble,
+  getTraceInfo,
   normalizeMemo,
   pairMemo,
+  submitTraceTarget,
   validateMemo,
   type CubeAnalysis,
+  type OrbitName,
+  type StickerState,
 } from "../lib/blindfold";
 
 const INITIAL_SCRAMBLE =
@@ -30,6 +34,15 @@ const FACE_COLORS: Record<string, string> = {
   B: "#4279c5",
   R: "#d65a4a",
   L: "#ee933f",
+};
+
+const FACE_LETTERS: Record<string, string[]> = {
+  U: ["A", "A", "B", "D", "", "B", "D", "C", "C"],
+  L: ["E", "E", "F", "H", "", "F", "H", "G", "G"],
+  F: ["I", "I", "J", "L", "", "J", "L", "K", "K"],
+  R: ["M", "M", "N", "P", "", "N", "P", "O", "O"],
+  B: ["Q", "Q", "R", "T", "", "R", "T", "S", "S"],
+  D: ["U", "U", "V", "X", "", "V", "X", "W", "W"],
 };
 
 type Attempt = { seconds: number; date: string };
@@ -59,19 +72,26 @@ function formatTime(seconds: number) {
 
 function Face({ face, stickers }: { face: string; stickers: string[] }) {
   return (
-    <div className={`cube-face face-${face.toLowerCase()}`} aria-label={`${face} face`}>
+    <div className="cube-face" aria-label={`${face} face`}>
       {stickers.map((color, index) => (
         <span
           className="sticker"
           key={`${face}-${index}`}
           style={{ backgroundColor: FACE_COLORS[color] }}
+          data-color={color}
         />
       ))}
     </div>
   );
 }
 
-function CubeNet({ analysis }: { analysis: CubeAnalysis | null }) {
+function CubeNet({
+  analysis,
+  showLetters = false,
+}: {
+  analysis: CubeAnalysis | null;
+  showLetters?: boolean;
+}) {
   if (!analysis) {
     return <div className="cube-loading">Reading scramble…</div>;
   }
@@ -79,7 +99,21 @@ function CubeNet({ analysis }: { analysis: CubeAnalysis | null }) {
   return (
     <div className="cube-net" aria-label="Cube state after the scramble">
       {(["U", "L", "F", "R", "B", "D"] as const).map((face) => (
-        <Face key={face} face={face} stickers={analysis.facelets[face]} />
+        <div className={`face-wrap face-${face.toLowerCase()}`} key={face}>
+          <Face face={face} stickers={analysis.facelets[face]} />
+          {showLetters && (
+            <div className="face-letter-grid" aria-hidden="true">
+              {FACE_LETTERS[face].map((letter, index) => (
+                <span
+                  key={`${face}-letter-${index}`}
+                  data-color={analysis.facelets[face][index]}
+                >
+                  {letter}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       ))}
     </div>
   );
@@ -102,8 +136,22 @@ export default function Home() {
   } | null>(null);
   const [showSolution, setShowSolution] = useState(false);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
+  const [traceActive, setTraceActive] = useState(false);
+  const [traceComplete, setTraceComplete] = useState(false);
+  const [traceOrbit, setTraceOrbit] = useState<OrbitName>("edges");
+  const [traceState, setTraceState] = useState<StickerState | null>(null);
+  const [traceAnswer, setTraceAnswer] = useState("");
+  const [traceTargets, setTraceTargets] = useState<{
+    edges: string[];
+    corners: string[];
+  }>({ edges: [], corners: [] });
+  const [traceFeedback, setTraceFeedback] = useState<{
+    kind: "correct" | "error" | "hint";
+    message: string;
+  } | null>(null);
   const startedAt = useRef(0);
   const finalElapsed = useRef(0);
+  const traceInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -144,6 +192,14 @@ export default function Home() {
     };
   }, [attempts]);
 
+  const traceInfo = useMemo(
+    () =>
+      traceActive && traceState
+        ? getTraceInfo(traceState, traceOrbit)
+        : null,
+    [traceActive, traceState, traceOrbit],
+  );
+
   function resetWithNewScramble() {
     setScramble(makeScramble());
     setScrambleNumber((number) => number + 1);
@@ -154,6 +210,12 @@ export default function Home() {
     setCornerInput("");
     setFeedback(null);
     setShowSolution(false);
+    setTraceActive(false);
+    setTraceComplete(false);
+    setTraceState(null);
+    setTraceAnswer("");
+    setTraceTargets({ edges: [], corners: [] });
+    setTraceFeedback(null);
   }
 
   function startMemo() {
@@ -161,6 +223,7 @@ export default function Home() {
     setElapsed(0);
     setFeedback(null);
     setShowSolution(false);
+    setTraceActive(false);
     setPhase("timing");
   }
 
@@ -169,6 +232,82 @@ export default function Home() {
     finalElapsed.current = seconds;
     setElapsed(seconds);
     setPhase("entry");
+  }
+
+  function startGuidedTrace() {
+    if (!analysis) return;
+    const edgesSolved = getTraceInfo(analysis.edgeState, "edges").solved;
+    const firstOrbit: OrbitName = edgesSolved ? "corners" : "edges";
+    const firstState =
+      firstOrbit === "edges" ? analysis.edgeState : analysis.cornerState;
+
+    setTraceActive(true);
+    setTraceComplete(getTraceInfo(firstState, firstOrbit).solved);
+    setTraceOrbit(firstOrbit);
+    setTraceState({ ...firstState });
+    setTraceAnswer("");
+    setTraceTargets({ edges: [], corners: [] });
+    setTraceFeedback(null);
+    window.setTimeout(() => traceInput.current?.focus(), 0);
+  }
+
+  function submitGuidedTarget(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!analysis || !traceState || traceComplete) return;
+
+    const result = submitTraceTarget(traceState, traceAnswer, traceOrbit);
+    if (!result.valid) {
+      setTraceFeedback({ kind: "error", message: result.reason });
+      return;
+    }
+
+    const acceptedTarget = traceAnswer.toUpperCase();
+    setTraceTargets((current) => ({
+      ...current,
+      [traceOrbit]: [...current[traceOrbit], acceptedTarget],
+    }));
+    setTraceAnswer("");
+
+    if (result.solved && traceOrbit === "edges") {
+      const cornersSolved = getTraceInfo(
+        analysis.cornerState,
+        "corners",
+      ).solved;
+      setTraceOrbit("corners");
+      setTraceState({ ...analysis.cornerState });
+      setTraceComplete(cornersSolved);
+      setTraceFeedback({
+        kind: "correct",
+        message: cornersSolved
+          ? "Trace complete — this scramble had no corner targets."
+          : "Edges complete. Now trace the UBL corner buffer.",
+      });
+    } else if (result.solved) {
+      setTraceState(result.state);
+      setTraceComplete(true);
+      setTraceFeedback({
+        kind: "correct",
+        message: "Full trace complete. Your memo solves the scramble.",
+      });
+    } else {
+      setTraceState(result.state);
+      setTraceFeedback({ kind: "correct", message: result.reason });
+    }
+
+    window.setTimeout(() => traceInput.current?.focus(), 0);
+  }
+
+  function revealGuidedTarget() {
+    if (!traceInfo || traceInfo.solved) return;
+    const target = traceInfo.cycleBreak
+      ? traceInfo.validCycleBreakTargets[0]
+      : traceInfo.expectedTarget;
+    setTraceFeedback({
+      kind: "hint",
+      message: traceInfo.cycleBreak
+        ? `One valid cycle break is ${target}. Other unsolved non-buffer pieces also work.`
+        : `The next target is ${target}. Follow that piece back to its home sticker.`,
+    });
   }
 
   function checkMemo() {
@@ -272,9 +411,11 @@ export default function Home() {
                 <span className="green-dot" /> GREEN FRONT
               </div>
             </div>
-            <CubeNet analysis={analysis} />
+            <CubeNet analysis={analysis} showLetters={traceActive} />
             <p className="cube-caption">
-              Apply the scramble with white on top and green facing you.
+              {traceActive
+                ? "Speffz position letters are shown while guided tracing is open."
+                : "Apply the scramble with white on top and green facing you."}
             </p>
           </section>
 
@@ -289,6 +430,13 @@ export default function Home() {
             <button className="primary-button" onClick={memoButton.action} disabled={!analysis}>
               {memoButton.label} <span>→</span>
             </button>
+            <button
+              className="trace-launch"
+              onClick={startGuidedTrace}
+              disabled={!analysis || phase !== "ready"}
+            >
+              {traceActive ? "Restart guided trace" : "Learn with guided trace"}
+            </button>
             <p className="timer-tip">
               {phase === "timing"
                 ? "Trace edges and corners. Stop when the full memo is locked in."
@@ -298,6 +446,107 @@ export default function Home() {
             </p>
           </aside>
         </div>
+
+        {traceActive && traceInfo && (
+          <section className="trace-panel" aria-label="Guided cycle tracing">
+            <div className="trace-sidebar">
+              <p className="eyebrow">GUIDED CYCLE TRACING</p>
+              <h2>Build the memo one target at a time.</h2>
+              <p>
+                Read the buffer, enter its home sticker, and watch the trace move
+                forward. Valid alternative cycle breaks are accepted.
+              </p>
+              <div className="trace-orbits" aria-label="Trace progress">
+                <span className={traceOrbit === "edges" && !traceComplete ? "current" : ""}>
+                  01 / EDGES
+                  <strong>{traceTargets.edges.length} targets</strong>
+                </span>
+                <span className={traceOrbit === "corners" && !traceComplete ? "current" : ""}>
+                  02 / CORNERS
+                  <strong>{traceTargets.corners.length} targets</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="trace-workspace">
+              {!traceComplete ? (
+                <>
+                  <div className="trace-meta">
+                    <span>
+                      {traceOrbit.toUpperCase()} · TARGET {String(traceTargets[traceOrbit].length + 1).padStart(2, "0")}
+                    </span>
+                    <span>{traceInfo.unsolvedPieces} PIECES LEFT</span>
+                  </div>
+                  <div className="buffer-chip">
+                    BUFFER <strong>{traceInfo.bufferName}</strong>
+                    <span>{traceInfo.buffer}</span>
+                  </div>
+                  <h3>
+                    {traceInfo.cycleBreak
+                      ? "The buffer piece is home. Which unsolved piece will you use to break the next cycle?"
+                      : `Which Speffz target is currently in the ${traceInfo.bufferName} buffer?`}
+                  </h3>
+                  <form className="trace-form" onSubmit={submitGuidedTarget}>
+                    <label htmlFor="trace-target">NEXT TARGET</label>
+                    <div>
+                      <input
+                        ref={traceInput}
+                        id="trace-target"
+                        value={traceAnswer}
+                        onChange={(event) => {
+                          const letters = normalizeMemo(event.target.value);
+                          setTraceAnswer(letters.at(-1) ?? "");
+                          setTraceFeedback(null);
+                        }}
+                        maxLength={1}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-describedby="trace-help"
+                      />
+                      <button type="submit" disabled={!traceAnswer}>
+                        Check target →
+                      </button>
+                    </div>
+                  </form>
+                  <div className="trace-help-row" id="trace-help">
+                    <span>
+                      {traceInfo.cycleBreak
+                        ? "Any sticker on an unsolved non-buffer piece is valid."
+                        : "Trace the piece in the buffer to its home position."}
+                    </span>
+                    <button type="button" onClick={revealGuidedTarget}>
+                      Reveal this target
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="trace-finished">
+                  <span>✓</span>
+                  <p className="eyebrow">TRACE COMPLETE</p>
+                  <h3>You traced the entire scramble.</h3>
+                  <p>Try the same scramble with the memo timer, or generate a new one.</p>
+                </div>
+              )}
+
+              {traceFeedback && (
+                <div className={`trace-feedback ${traceFeedback.kind}`} role="status">
+                  {traceFeedback.message}
+                </div>
+              )}
+
+              <div className="trace-memo-output">
+                <div>
+                  <span>EDGE TRACE</span>
+                  <strong>{pairMemo(traceTargets.edges) || "—"}</strong>
+                </div>
+                <div>
+                  <span>CORNER TRACE</span>
+                  <strong>{pairMemo(traceTargets.corners) || "—"}</strong>
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
         <section className={`memo-panel ${phase === "ready" || phase === "timing" ? "memo-locked" : ""}`}>
           <div className="memo-intro">

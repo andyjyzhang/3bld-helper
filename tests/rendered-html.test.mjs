@@ -32,6 +32,7 @@ test("server-renders the blindfold memo trainer", async () => {
   assert.match(html, /OLD POCHMANN/);
   assert.match(html, /Hold this orientation/);
   assert.match(html, /Start memo/);
+  assert.match(html, /Learn with guided trace/);
   assert.match(html, /MEMORIZATION CHECK/);
   assert.match(html, /Check memo/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
