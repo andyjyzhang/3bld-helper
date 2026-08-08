@@ -447,6 +447,40 @@ textarea:disabled {
   text-align: center;
 }
 
+.shortcut-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #3c3e38;
+  color: #777972;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.55rem;
+  letter-spacing: 0.03em;
+}
+
+.shortcut-strip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.shortcut-strip kbd {
+  min-width: 22px;
+  padding: 3px 5px;
+  border: 1px solid #5d6058;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: #242620;
+  color: #cfd1c8;
+  font-family: inherit;
+  font-size: 0.52rem;
+  line-height: 1;
+  text-align: center;
+}
+
 .trace-panel {
   display: grid;
   grid-template-columns: minmax(260px, 0.7fr) minmax(0, 1.6fr);

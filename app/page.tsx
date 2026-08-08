@@ -363,6 +363,53 @@ export default function Home() {
     });
   }
 
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target?.isContentEditable ||
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT";
+
+      if (
+        isTyping ||
+        event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      ) {
+        return;
+      }
+
+      if (event.code === "Space" && phase === "ready" && analysis) {
+        event.preventDefault();
+        startMemo();
+        return;
+      }
+
+      if (event.code === "Space" && phase === "timing") {
+        event.preventDefault();
+        finishMemo();
+        return;
+      }
+
+      if (event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        resetWithNewScramble();
+        return;
+      }
+
+      if (event.key.toLowerCase() === "g" && phase === "ready" && analysis) {
+        event.preventDefault();
+        startGuidedTrace();
+      }
+    }
+
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [analysis, phase]);
+
   const memoButton =
     phase === "ready"
       ? { label: "Start memo", action: startMemo }
@@ -393,6 +440,7 @@ export default function Home() {
             className="icon-button"
             onClick={resetWithNewScramble}
             aria-label="Generate a new scramble"
+            aria-keyshortcuts="N"
             title="New scramble"
           >
             ↻
@@ -427,13 +475,19 @@ export default function Home() {
             <div className="timer-value" aria-live="polite">
               {formatTime(elapsed)}
             </div>
-            <button className="primary-button" onClick={memoButton.action} disabled={!analysis}>
+            <button
+              className="primary-button"
+              onClick={memoButton.action}
+              disabled={!analysis}
+              aria-keyshortcuts="Space"
+            >
               {memoButton.label} <span>→</span>
             </button>
             <button
               className="trace-launch"
               onClick={startGuidedTrace}
               disabled={!analysis || phase !== "ready"}
+              aria-keyshortcuts="G"
             >
               {traceActive ? "Restart guided trace" : "Learn with guided trace"}
             </button>
@@ -444,6 +498,11 @@ export default function Home() {
                   ? "Start the clock when you are ready to inspect the cube."
                   : "The clock is locked. Enter the targets you memorized below."}
             </p>
+            <div className="shortcut-strip" aria-label="Keyboard shortcuts">
+              <span><kbd>SPACE</kbd> start / stop</span>
+              <span><kbd>N</kbd> new scramble</span>
+              <span><kbd>G</kbd> guided trace</span>
+            </div>
           </aside>
         </div>
 
