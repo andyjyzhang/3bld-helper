@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   analyzeScramble,
@@ -44,6 +45,20 @@ const FACE_LETTERS: Record<string, string[]> = {
   B: ["Q", "Q", "R", "T", "", "R", "T", "S", "S"],
   D: ["U", "U", "V", "X", "", "V", "X", "W", "W"],
 };
+
+// Stickers belonging to the Old Pochmann buffer pieces: UR edge (B/M) and UBL corner (A/E/R).
+const BUFFER_STICKERS: Record<string, number[]> = {
+  U: [0, 5],
+  L: [0],
+  R: [1],
+  B: [2],
+};
+
+const PHASES = [
+  { key: "memo", label: "MEMO" },
+  { key: "recall", label: "RECALL" },
+  { key: "check", label: "CHECK" },
+] as const;
 
 type Attempt = { seconds: number; date: string };
 
@@ -107,6 +122,9 @@ function CubeNet({
                 <span
                   key={`${face}-letter-${index}`}
                   data-color={analysis.facelets[face][index]}
+                  className={
+                    BUFFER_STICKERS[face]?.includes(index) ? "buffer" : undefined
+                  }
                 >
                   {letter}
                 </span>
@@ -135,6 +153,8 @@ export default function Home() {
     detail: string;
   } | null>(null);
   const [showSolution, setShowSolution] = useState(false);
+  const [showLetters, setShowLetters] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [traceActive, setTraceActive] = useState(false);
   const [traceComplete, setTraceComplete] = useState(false);
@@ -216,6 +236,22 @@ export default function Home() {
     setTraceAnswer("");
     setTraceTargets({ edges: [], corners: [] });
     setTraceFeedback(null);
+  }
+
+  async function copyScramble() {
+    try {
+      await navigator.clipboard.writeText(scramble);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  function clearHistory() {
+    if (!window.confirm("Clear all saved memo times on this device?")) return;
+    setAttempts([]);
+    window.localStorage.removeItem("3bld-memo-attempts");
   }
 
   function startMemo() {
@@ -403,6 +439,12 @@ export default function Home() {
       if (event.key.toLowerCase() === "g" && phase === "ready" && analysis) {
         event.preventDefault();
         startGuidedTrace();
+        return;
+      }
+
+      if (event.key.toLowerCase() === "l") {
+        event.preventDefault();
+        setShowLetters((value) => !value);
       }
     }
 
@@ -417,34 +459,50 @@ export default function Home() {
         ? { label: "Finish memo", action: finishMemo }
         : { label: "New scramble", action: resetWithNewScramble };
 
+  const phaseIndex =
+    phase === "ready" || phase === "timing" ? 0 : phase === "entry" ? 1 : 2;
+  const recentAttempts = attempts.slice(-8).reverse();
+  const lettersVisible = showLetters || traceActive;
+
   return (
     <main>
-      <header className="site-header">
-        <a className="brand" href="#top" aria-label="Memo Lab home">
-          <span className="brand-mark">M</span>
-          <span>memo / lab</span>
-        </a>
-        <div className="method-pill">
-          <span /> OLD POCHMANN · SPEFFZ
-        </div>
-        <div className="header-note">3×3 BLINDFOLD</div>
-      </header>
-
       <section className="workspace" id="top">
         <div className="scramble-header">
           <div>
             <p className="eyebrow">SCRAMBLE / {String(scrambleNumber).padStart(3, "0")}</p>
             <h1>{scramble}</h1>
           </div>
-          <button
-            className="icon-button"
-            onClick={resetWithNewScramble}
-            aria-label="Generate a new scramble"
-            aria-keyshortcuts="N"
-            title="New scramble"
-          >
-            ↻
-          </button>
+          <div className="scramble-actions">
+            <button
+              className="icon-button"
+              onClick={copyScramble}
+              aria-label={copied ? "Scramble copied" : "Copy scramble"}
+              title={copied ? "Copied!" : "Copy scramble"}
+            >
+              {copied ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="11" height="11" rx="2" />
+                  <path d="M5 15V6a2 2 0 0 1 2-2h8" />
+                </svg>
+              )}
+            </button>
+            <button
+              className="icon-button spin"
+              onClick={resetWithNewScramble}
+              aria-label="Generate a new scramble"
+              aria-keyshortcuts="N"
+              title="New scramble (N)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                <path d="M20 4v7h-7" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div className="training-grid">
@@ -454,54 +512,89 @@ export default function Home() {
                 <p className="eyebrow">SCRAMBLED STATE</p>
                 <h2>Hold this orientation</h2>
               </div>
-              <div className="orientation-key">
-                <span className="white-dot" /> WHITE TOP
-                <span className="green-dot" /> GREEN FRONT
+              <div className="panel-tools">
+                <div className="orientation-key">
+                  <span><i className="white-dot" /> WHITE TOP</span>
+                  <span><i className="green-dot" /> GREEN FRONT</span>
+                </div>
+                <button
+                  type="button"
+                  className="toggle-chip"
+                  aria-pressed={lettersVisible}
+                  onClick={() => setShowLetters((value) => !value)}
+                  disabled={traceActive}
+                  aria-keyshortcuts="L"
+                  title="Show Speffz letters (L)"
+                >
+                  <span className="switch" aria-hidden="true" />
+                  SPEFFZ LETTERS <kbd>L</kbd>
+                </button>
               </div>
             </div>
-            <CubeNet analysis={analysis} showLetters={traceActive} />
+            <div className="cube-stage">
+              <CubeNet analysis={analysis} showLetters={lettersVisible} />
+            </div>
             <p className="cube-caption">
-              {traceActive
-                ? "Speffz position letters are shown while guided tracing is open."
+              {lettersVisible
+                ? "Speffz letters show each sticker's position. Dashed stickers are the UR edge and UBL corner buffers."
                 : "Apply the scramble with white on top and green facing you."}
             </p>
           </section>
 
-          <aside className="timer-panel">
-            <div className="timer-topline">
-              <span className={phase === "timing" ? "live-dot active" : "live-dot"} />
-              {phase === "timing" ? "MEMORIZING" : phase === "ready" ? "READY" : "MEMO TIME"}
+          <aside className={phase === "timing" ? "timer-panel is-timing" : "timer-panel"}>
+            <ol className="phase-steps" aria-label="Attempt progress">
+              {PHASES.map((step, index) => (
+                <li
+                  key={step.key}
+                  className={
+                    index < phaseIndex ? "done" : index === phaseIndex ? "current" : ""
+                  }
+                  aria-current={index === phaseIndex ? "step" : undefined}
+                >
+                  <span>0{index + 1}</span>
+                  {step.label}
+                </li>
+              ))}
+            </ol>
+
+            <div className="timer-body">
+              <div className="timer-topline">
+                <span className={phase === "timing" ? "live-dot active" : "live-dot"} />
+                {phase === "timing" ? "MEMORIZING" : phase === "ready" ? "READY" : "MEMO TIME"}
+              </div>
+              <div className="timer-value" aria-live="polite">
+                {formatTime(elapsed)}
+              </div>
+              <button
+                className="primary-button"
+                onClick={memoButton.action}
+                disabled={!analysis}
+                aria-keyshortcuts="Space"
+              >
+                {memoButton.label} <span>→</span>
+              </button>
+              <button
+                className="trace-launch"
+                onClick={startGuidedTrace}
+                disabled={!analysis || phase !== "ready"}
+                aria-keyshortcuts="G"
+              >
+                {traceActive ? "Restart guided trace" : "Learn with guided trace"}
+              </button>
+              <p className="timer-tip">
+                {phase === "timing"
+                  ? "Trace edges and corners. Stop when the full memo is locked in."
+                  : phase === "ready"
+                    ? "Start the clock when you are ready to inspect the cube."
+                    : "The clock is locked. Enter the targets you memorized below."}
+              </p>
             </div>
-            <div className="timer-value" aria-live="polite">
-              {formatTime(elapsed)}
-            </div>
-            <button
-              className="primary-button"
-              onClick={memoButton.action}
-              disabled={!analysis}
-              aria-keyshortcuts="Space"
-            >
-              {memoButton.label} <span>→</span>
-            </button>
-            <button
-              className="trace-launch"
-              onClick={startGuidedTrace}
-              disabled={!analysis || phase !== "ready"}
-              aria-keyshortcuts="G"
-            >
-              {traceActive ? "Restart guided trace" : "Learn with guided trace"}
-            </button>
-            <p className="timer-tip">
-              {phase === "timing"
-                ? "Trace edges and corners. Stop when the full memo is locked in."
-                : phase === "ready"
-                  ? "Start the clock when you are ready to inspect the cube."
-                  : "The clock is locked. Enter the targets you memorized below."}
-            </p>
+
             <div className="shortcut-strip" aria-label="Keyboard shortcuts">
               <span><kbd>SPACE</kbd> start / stop</span>
               <span><kbd>N</kbd> new scramble</span>
               <span><kbd>G</kbd> guided trace</span>
+              <span><kbd>L</kbd> letters</span>
             </div>
           </aside>
         </div>
@@ -685,19 +778,55 @@ export default function Home() {
 
         <section className="stats-row" aria-label="Session statistics">
           <div>
-            <span>VALID MEMOS</span>
+            <span className="stat-label">VALID MEMOS</span>
             <strong>{String(attempts.length).padStart(2, "0")}</strong>
           </div>
           <div>
-            <span>AVERAGE</span>
+            <span className="stat-label">AVERAGE</span>
             <strong>{attempts.length ? formatTime(stats.average) : "—"}</strong>
           </div>
           <div>
-            <span>PERSONAL BEST</span>
+            <span className="stat-label">PERSONAL BEST</span>
             <strong>{attempts.length ? formatTime(stats.best) : "—"}</strong>
           </div>
-          <p>Saved on this device · last 50 valid attempts</p>
+          <div className="recent-cell">
+            <div className="recent-head">
+              <span className="stat-label">RECENT</span>
+              {attempts.length > 0 && (
+                <button type="button" className="text-button" onClick={clearHistory}>
+                  Clear
+                </button>
+              )}
+            </div>
+            {recentAttempts.length ? (
+              <ul className="recent-list">
+                {recentAttempts.map((attempt) => (
+                  <li
+                    key={attempt.date}
+                    className={attempt.seconds === stats.best ? "pb" : undefined}
+                    title={new Date(attempt.date).toLocaleString()}
+                  >
+                    {formatTime(attempt.seconds)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="recent-empty">Check a valid memo to start your history.</p>
+            )}
+          </div>
         </section>
+        <p className="stats-note">Saved on this device · last 50 valid attempts</p>
+
+        <Link className="guide-promo" href="/guide">
+          <div>
+            <p className="eyebrow">WHAT TO LEARN NEXT</p>
+            <strong>Follow the method roadmap, from your first blind solve to 3-Style.</strong>
+            <p className="promo-path">
+              <b>OP</b> → MEMO → <b>M2</b> → OROZCO → <b>3-STYLE</b>
+            </p>
+          </div>
+          <span className="promo-arrow" aria-hidden="true">→</span>
+        </Link>
       </section>
     </main>
   );
