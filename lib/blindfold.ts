@@ -201,7 +201,8 @@ export function validateMemo(
   targets: string[],
   orbit: OrbitName,
 ) {
-  const groups = orbit === "edges" ? EDGE_GROUPS : CORNER_GROUPS;
+  const groups: readonly (readonly string[])[] =
+    orbit === "edges" ? EDGE_GROUPS : CORNER_GROUPS;
   const buffer = orbit === "edges" ? "B" : "A";
   const bufferGroup = groups.find((group) => group.includes(buffer))!;
   const state = { ...initialState };

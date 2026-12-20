@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
+import SiteHeader from "./components/SiteHeader";
+import { themeInitScript } from "../lib/theme";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,7 +17,7 @@ const geistMono = Geist_Mono({
 
 const title = "Memo Lab — 3×3 Blindfold Trainer";
 const description =
-  "Practice Old Pochmann memo with guided cycle tracing, timed scrambles, cube orientation, and Speffz validation.";
+  "Practice Old Pochmann memo with guided cycle tracing, timed scrambles, and Speffz validation — plus a step-by-step guide from Old Pochmann to 3-Style.";
 
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
@@ -52,10 +54,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
+        <SiteHeader />
         {children}
       </body>
     </html>
